@@ -108,8 +108,15 @@ independent signing secrets. All values below are placeholders.
 | `BREVO_API_KEY` | Brevo transactional email key for OTP login. |
 | `EMAIL_FROM` | Verified Brevo sender email address. Finance uses this name; Resume Builder uses `BREVO_SENDER_EMAIL`. |
 
-Generate the two signing secrets separately with `openssl rand -hex 32`.
-`JWT_SECRET` is unused and is not needed.
+#### Copy-paste command to generate required secret tokens
+
+Run this in your terminal to generate ready-to-paste `ACCESS_TOKEN_SECRET` and `REFRESH_TOKEN_SECRET` lines for `.env.local` (or Vercel env vars):
+
+```bash
+node -e "const c = require('crypto'); console.log('ACCESS_TOKEN_SECRET=' + c.randomBytes(32).toString('hex') + '\nREFRESH_TOKEN_SECRET=' + c.randomBytes(32).toString('hex'));"
+```
+
+*(Alternatively with OpenSSL: `openssl rand -hex 32` run twice, once per secret.)* `JWT_SECRET` is unused and is not needed.
 
 ```dotenv
 MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>/fintrack_db?retryWrites=true&w=majority
