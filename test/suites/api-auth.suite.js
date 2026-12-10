@@ -121,10 +121,12 @@ describe("POST /api/auth/otp/send", () => {
     // per-email AND per-IP slots consumed
     expect(RL().updateOne).toHaveBeenCalledTimes(2);
 
-    // email payload contains both parts with a 6-digit code
+    // email payload contains both parts with a 6-digit code and magic link
     const emailArg = globalThis.__brevoClient.sendTransacEmail.mock.calls[0][0];
     expect(emailArg.htmlContent).toMatch(/\b\d{6}\b/);
+    expect(emailArg.htmlContent).toMatch(/\/login\?email=a%40b\.com&code=\d{6}/);
     expect(emailArg.textContent).toMatch(/login code is \d{6}/);
+    expect(emailArg.textContent).toMatch(/\/login\?email=a%40b\.com&code=\d{6}/);
     expect(emailArg.to).toEqual([{ email: "a@b.com" }]);
   });
 
@@ -348,6 +350,18 @@ describe("POST /api/auth/otp/verify", () => {
     U().findOne.mockResolvedValueOnce(makeUser({ onboarded: true }));
     const { res } = await verifyWith({ email: "a@b.c", otp: "654321" });
     await expect(res.json()).resolves.toMatchObject({ isNewUser: false });
+  });
+
+  it("honors remember:false with a 15-day refresh cookie instead of 30 days", async () => {
+    U().findOne.mockResolvedValueOnce(makeUser({ accountName: "Named" }));
+    const { res, store } = await verifyWith({
+      email: "a@b.c",
+      otp: "654321",
+      remember: false,
+    });
+    expect(res.status).toBe(200);
+    const refreshCall = store.set.mock.calls.find(([name]) => name === "refreshToken");
+    expect(refreshCall[2].maxAge).toBe(15 * 24 * 60 * 60);
   });
 });
 

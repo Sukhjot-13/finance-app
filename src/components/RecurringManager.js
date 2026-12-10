@@ -21,7 +21,7 @@ const EMPTY = { expense: [], income: [] };
  * created here can take up to a minute to appear as a transaction.
  */
 export default function RecurringManager() {
-  const { user } = useContext(UserContext);
+  const { user } = useContext(UserContext) || {};
   const [rules, setRules] = useState([]);
   const [categories, setCategories] = useState(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -85,6 +85,7 @@ export default function RecurringManager() {
         body: JSON.stringify({
           type: form.type,
           amount: amountNum,
+          currency: user?.currency === "INR" ? "INR" : "USD",
           category: form.category.trim(),
           frequency: form.frequency,
           dayOfMonth: Number(form.dayOfMonth),

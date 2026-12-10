@@ -4,6 +4,7 @@ import dbConnect from "@/lib/mongodb";
 import Category from "@/models/category.model";
 import Transaction from "@/models/transaction.model";
 import Budget from "@/models/budget.model";
+import Recurring from "@/models/recurring.model";
 import { verifySession } from "@/lib/auth";
 import { isReservedCategoryName } from "@/lib/money";
 import mongoose from "mongoose";
@@ -135,6 +136,11 @@ async function handlePUT(request, { params }) {
             { $set: { category: newName } },
             { session }
           );
+          await Recurring.updateMany(
+            { userId: user._id, category: oldName },
+            { $set: { category: newName } },
+            { session }
+          );
           committed = true;
         });
         session.endSession();
@@ -190,6 +196,10 @@ async function handlePUT(request, { params }) {
         { userId: user._id, category: oldName },
         { $set: { category: newName } }
       );
+      await Recurring.updateMany(
+        { userId: user._id, category: oldName },
+        { $set: { category: newName } }
+      );
     } catch (cascadeError) {
       // Roll back EVERYTHING the cascade touched (transactions AND budgets),
       // then the rename itself — otherwise a partial cascade leaves a
@@ -217,6 +227,15 @@ async function handlePUT(request, { params }) {
       } catch (revertError) {
         console.error("Rename budget-revert failed:", revertError.message);
         logServerError("Rename budget-revert failed", revertError, { route: "PUT /api/categories/[id]" });
+      }
+      try {
+        await Recurring.updateMany(
+          { userId: user._id, category: newName },
+          { $set: { category: oldName } }
+        );
+      } catch (revertError) {
+        console.error("Rename recurring-revert failed:", revertError.message);
+        logServerError("Rename recurring-revert failed", revertError, { route: "PUT /api/categories/[id]" });
       }
       category.name = oldName;
       try {
@@ -277,6 +296,10 @@ async function handleDELETE(request, { params }) {
     // and a retry stays possible. Restore failures only log.
     try {
       await Transaction.updateMany(
+        { userId: user._id, category: category.name },
+        { $set: { category: "Other" } }
+      );
+      await Recurring.updateMany(
         { userId: user._id, category: category.name },
         { $set: { category: "Other" } }
       );

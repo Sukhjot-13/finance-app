@@ -5,7 +5,11 @@ import { randomInt, randomUUID } from "crypto";
 import dbConnect from "@/lib/mongodb";
 import User from "@/models/user.model";
 import { NextResponse } from "next/server";
-import { TransactionalEmailsApi, SendSmtpEmail } from "@getbrevo/brevo";
+import {
+  TransactionalEmailsApi,
+  TransactionalEmailsApiApiKeys,
+  SendSmtpEmail,
+} from "@getbrevo/brevo";
 import {
   recordHitAndCount,
   popLastHit,
@@ -114,25 +118,57 @@ async function handlePOST(request) {
     // Instantiate the Brevo API client using named imports
     let apiInstance = new TransactionalEmailsApi();
 
-    // Authenticate with your API key
-    apiInstance.authentications["apiKey"].apiKey = process.env.BREVO_API_KEY;
+    // Authenticate with your API key (matches ResumeBuilder's Brevo SDK usage)
+    if (typeof apiInstance.setApiKey === "function" && TransactionalEmailsApiApiKeys?.apiKey !== undefined) {
+      apiInstance.setApiKey(
+        TransactionalEmailsApiApiKeys.apiKey,
+        process.env.BREVO_API_KEY
+      );
+    } else if (apiInstance.authentications?.apiKey) {
+      apiInstance.authentications["apiKey"].apiKey = process.env.BREVO_API_KEY;
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    let appOrigin = (process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "").replace(/\/+$/, "");
+    if (!appOrigin) {
+      try {
+        appOrigin = new URL(request.url).origin;
+      } catch {
+        appOrigin = "";
+      }
+    }
+    const magicLink = appOrigin
+      ? `${appOrigin}/login?email=${encodeURIComponent(normalizedEmail)}&code=${otp}`
+      : "";
 
     // Build the email message
     let sendSmtpEmail = new SendSmtpEmail();
-    sendSmtpEmail.to = [{ email }];
+    sendSmtpEmail.to = [{ email: normalizedEmail }];
     sendSmtpEmail.sender = { name: "FinTrack", email: process.env.EMAIL_FROM };
-    sendSmtpEmail.subject = "Your FinTrack Login Code";
+    sendSmtpEmail.subject = "Your login code for FinTrack";
     sendSmtpEmail.htmlContent = `
-        <div style="font-family: sans-serif; text-align: center; padding: 20px;">
-            <h1 style="color: #333;">Your One-Time Password</h1>
-            <p style="font-size: 18px;">Your login code is:</p>
-            <p style="font-size: 36px; font-weight: bold; letter-spacing: 5px; background: #f0f0f0; padding: 15px; border-radius: 8px;">${otp}</p>
-            <p style="font-size: 14px; color: #777;">This code will expire in 10 minutes.</p>
-        </div>
-    `;
+<html>
+  <body style="margin:0;padding:0;background-color:#f4f5f7;font-family:Arial,Helvetica,sans-serif;">
+    <div style="max-width:520px;margin:0 auto;padding:32px 24px;">
+      <div style="background-color:#ffffff;border-radius:12px;padding:32px;text-align:center;">
+        <h1 style="font-size:20px;color:#111827;margin:0 0 8px;">FinTrack</h1>
+        <p style="font-size:14px;color:#6b7280;margin:0 0 24px;">Use the code below to sign in. It expires in 10 minutes.</p>
+        <div style="display:inline-block;background-color:#f3f4f6;border-radius:8px;padding:16px 32px;font-size:32px;font-weight:bold;letter-spacing:8px;color:#111827;">${otp}</div>
+        ${
+          magicLink
+            ? `<p style="margin:24px 0 0;"><a href="${magicLink}" style="display:inline-block;background-color:#10b981;color:#ffffff;text-decoration:none;font-size:14px;font-weight:bold;border-radius:8px;padding:12px 28px;">Sign in instantly</a></p>`
+            : ""
+        }
+        <p style="font-size:12px;color:#9ca3af;margin:24px 0 0;">If you didn't request this code, you can safely ignore this email.</p>
+      </div>
+    </div>
+  </body>
+</html>`;
     // Plain-text alternative: some clients and spam filters penalize
     // HTML-only mail, and this keeps the code readable when HTML is blocked.
-    sendSmtpEmail.textContent = `Your FinTrack login code is ${otp}. It expires in 10 minutes.`;
+    sendSmtpEmail.textContent = magicLink
+      ? `Your FinTrack login code is ${otp}. It expires in 10 minutes.\n\nOr sign in instantly: ${magicLink}`
+      : `Your FinTrack login code is ${otp}. It expires in 10 minutes.`;
 
     try {
       // Send the email

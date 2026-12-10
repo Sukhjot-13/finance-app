@@ -46,8 +46,9 @@ async function handlePOST(req) {
   // unhandled throw that surfaces as a framework 500.
   let email;
   let otp;
+  let remember;
   try {
-    ({ email, otp } = await req.json());
+    ({ email, otp, remember } = await req.json());
   } catch {
     return sendError("Invalid request body.", 400);
   }
@@ -112,9 +113,13 @@ async function handlePOST(req) {
     resetKey(attemptKey).catch(() => {});
     resetKey(ipKey).catch(() => {});
 
-    // Generate tokens
+    // Generate tokens ("Remember this device" defaults to 30 days;
+    // explicitly unchecking uses a 15-day refresh window like ResumeBuilder).
+    const rememberMe = remember !== false;
+    const refreshExpiresIn = rememberMe ? "30d" : "15d";
+    const refreshMaxAgeSeconds = rememberMe ? 30 * 24 * 60 * 60 : 15 * 24 * 60 * 60;
     const accessToken = generateAccessToken(user._id);
-    const refreshToken = generateRefreshToken(user._id);
+    const refreshToken = generateRefreshToken(user._id, refreshExpiresIn);
 
     // Store the HASHED refresh token in the database (a DB leak must not
     // expose live session tokens).
@@ -151,7 +156,7 @@ async function handlePOST(req) {
     cookieStore.set("refreshToken", refreshToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      maxAge: 30 * 24 * 60 * 60, // 30 days
+      maxAge: refreshMaxAgeSeconds,
       path: "/",
       sameSite: "lax",
     });

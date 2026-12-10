@@ -82,6 +82,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => globalThis.__mockRouter(),
   usePathname: () =>
     typeof globalThis.__pathname === "string" ? globalThis.__pathname : "/dashboard",
+  useSearchParams: () => globalThis.__searchParams || new URLSearchParams(),
 }));
 
 // ---- Brevo SDK (constructed inside route handlers) ----
@@ -91,6 +92,9 @@ vi.mock("@getbrevo/brevo", () => ({
       return globalThis.__brevoClient;
     }
     authentications = { apiKey: {} };
+  },
+  TransactionalEmailsApiApiKeys: {
+    apiKey: 0,
   },
   SendSmtpEmail: class {
     constructor() {

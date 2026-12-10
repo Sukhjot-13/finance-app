@@ -69,9 +69,9 @@ export const generateAccessToken = (userId) => {
   return jwt.sign({ userId }, getAccessSecret(), { expiresIn: "15m" });
 };
 
-export const generateRefreshToken = (userId) => {
+export const generateRefreshToken = (userId, expiresIn = "30d") => {
   return jwt.sign({ userId, jti: randomUUID() }, getRefreshSecret(), {
-    expiresIn: "30d",
+    expiresIn,
   });
 };
 

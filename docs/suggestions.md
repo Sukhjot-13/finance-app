@@ -288,3 +288,11 @@ Required, feature-specific and optional environment settings are now listed in R
 ## 🟢 Cross-app integration verification
 
 - (2026-09-30, verified) Existing Finance Manager integration required no executable changes. Current Manager SDK matches, live checker passes all 21 checks without skips; Chrome authenticated dashboard, protected API, stored browser/server traces, pageviews and password/account-number redaction pass. See `docs/verification/manager-integration-2026-09-30.md`.
+
+## 🟢 Improvements & Fixes (2026-12-10)
+
+- **Aligned OTP Login with ResumeBuilder:** Upgraded `src/app/(auth)/login/page.js` and `src/app/api/auth/otp/send` + `verify` to match ResumeBuilder's Brevo OTP flow: 6 individual OTP digit boxes (`src/lib/otpInput.js`), styled Brevo email with "Sign in instantly" magic link (`/login?email=...&code=...`), live 10-minute expiry countdown, shake animation on failure, attempt feedback, and "Remember this device for 30 days" (30d vs 15d refresh token).
+- **Fixed recurring rule currency saving:** `src/components/RecurringManager.js` now sends the user's `currency` (`USD`/`INR`) on `POST /api/recurring` so INR users' recurring rules and materialized transactions don't default to USD.
+- **Fixed category rename/delete cascade gap:** `PUT`/`DELETE /api/categories/[id]` now also cascades category renames and deletions (reassigning to `"Other"`) onto `Recurring` rules, preventing future materialized transactions from using deleted/old category names.
+- **Fixed Node 25/26 test compatibility:** Added an in-memory `Storage` polyfill in `test/helpers/setup.js` when Node's experimental `localStorage` getter shadows jsdom's Storage.
+- **Open idea — Atlas keep-alive / scheduled backup:** Pair the new Manager DB ping button with an optional weekly automated cron/backup check so Atlas M0 clusters stay awake and backed up.

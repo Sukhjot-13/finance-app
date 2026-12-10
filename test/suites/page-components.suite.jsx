@@ -225,16 +225,21 @@ describe("WelcomePage — skip means skip (B3)", () => {
   });
 });
 
-describe("LoginPage — OTP step + resend cooldown", () => {
+describe("LoginPage — OTP step, 6-box input, magic link & resend cooldown", () => {
+  beforeEach(() => {
+    globalThis.__searchParams = new URLSearchParams();
+  });
+
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    globalThis.__searchParams = new URLSearchParams();
   });
 
   const setupFetch = () => {
     const fetchCalls = [];
-    const fetchMock = vi.fn(async (url) => {
-      fetchCalls.push(String(url));
+    const fetchMock = vi.fn(async (url, opts) => {
+      fetchCalls.push({ url: String(url), opts });
       if (String(url).includes("/api/auth/otp/send")) {
         return { ok: true, json: async () => ({}) };
       }
@@ -261,7 +266,8 @@ describe("LoginPage — OTP step + resend cooldown", () => {
     fireEvent.click(screen.getByText("Send Code"));
     await act(async () => {}); // send request resolves → step 2
 
-    expect(screen.getByPlaceholderText("______")).toBeTruthy();
+    expect(screen.getByLabelText("Digit 1")).toBeTruthy();
+    expect(screen.getByLabelText("Digit 6")).toBeTruthy();
     return { fetchCalls };
   };
 
@@ -280,21 +286,40 @@ describe("LoginPage — OTP step + resend cooldown", () => {
     expect(enabled.disabled).toBe(false);
   });
 
-  it("auto-submits at exactly 6 digits and routes returning users to /dashboard", async () => {
+  it("auto-submits at exactly 6 digits across boxes and routes returning users to /dashboard", async () => {
     vi.useFakeTimers();
     const { fetchCalls } = await reachOtpStep();
 
-    const otpInput = screen.getByPlaceholderText("______");
-    fireEvent.change(otpInput, { target: { value: "1234567" } }); // extra digits filtered
-    expect(otpInput.value).toBe("123456");
+    const firstBox = screen.getByLabelText("Digit 1");
+    fireEvent.change(firstBox, { target: { value: "1234567" } }); // extra digits filtered
+    expect(firstBox.value).toBe("1");
+    expect(screen.getByLabelText("Digit 6").value).toBe("6");
 
-    await act(async () => {
-      vi.advanceTimersByTime(300); // deferred auto-submit (~100ms)
-      // flush the verify request + redirect
-      vi.advanceTimersByTime(0);
+    await act(async () => {});
+
+    const verifyCall = fetchCalls.find((c) => c.url.includes("/api/auth/otp/verify"));
+    expect(verifyCall).toBeTruthy();
+    expect(JSON.parse(verifyCall.opts.body)).toMatchObject({
+      email: "sukh@example.com",
+      otp: "123456",
+      remember: true,
     });
+    expect(globalThis.__router.replace).toHaveBeenCalledWith("/dashboard");
+  });
 
-    expect(fetchCalls.some((u) => u.includes("/api/auth/otp/verify"))).toBe(true);
+  it("auto-verifies a magic link (/login?email=...&code=...) and strips query params", async () => {
+    globalThis.__searchParams = new URLSearchParams(
+      "email=sukh%40example.com&code=654321"
+    );
+    const { fetchCalls } = setupFetch();
+    render(<LoginPage />);
+
+    await waitFor(() => {
+      expect(
+        fetchCalls.some((c) => c.url.includes("/api/auth/otp/verify"))
+      ).toBe(true);
+    });
+    expect(globalThis.__router.replace).toHaveBeenCalledWith("/login");
     expect(globalThis.__router.replace).toHaveBeenCalledWith("/dashboard");
   });
 

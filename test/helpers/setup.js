@@ -48,13 +48,70 @@ const defaultRouter = { push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), back
 globalThis.__router = defaultRouter;
 globalThis.__mockRouter = () => defaultRouter;
 globalThis.__pathname = "/dashboard";
+globalThis.__searchParams = new URLSearchParams();
 
 globalThis.__pieComponent = () => null;
 
 globalThis.__brevoClient = {
   authentications: { apiKey: {} },
+  setApiKey: vi.fn((_key, value) => {
+    globalThis.__brevoClient.authentications.apiKey.apiKey = value;
+  }),
   sendTransacEmail: vi.fn(async () => ({})),
 };
+
+// Node 25/26 exposes an experimental global `localStorage` getter that returns
+// an incomplete/undefined object unless `--localstorage-file` is passed,
+// shadowing jsdom's Storage implementation. Install a standard in-memory
+// Storage polyfill whenever `removeItem` is missing so tests work on all Node versions.
+function createMemoryStorage() {
+  const store = new Map();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key) {
+      const k = String(key);
+      return store.has(k) ? store.get(k) : null;
+    },
+    key(index) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key) {
+      store.delete(String(key));
+    },
+    setItem(key, value) {
+      store.set(String(key), String(value));
+    },
+  };
+}
+
+for (const prop of ["localStorage", "sessionStorage"]) {
+  let broken = false;
+  try {
+    broken = typeof globalThis[prop]?.removeItem !== "function";
+  } catch {
+    broken = true;
+  }
+  if (broken) {
+    const polyfill = createMemoryStorage();
+    Object.defineProperty(globalThis, prop, {
+      value: polyfill,
+      configurable: true,
+      writable: true,
+    });
+    if (typeof window !== "undefined") {
+      Object.defineProperty(window, prop, {
+        value: polyfill,
+        configurable: true,
+        writable: true,
+      });
+    }
+  }
+}
 
 // ---- DOM stubs for framer-motion / jsdom gaps ----
 if (typeof globalThis.ResizeObserver === "undefined") {

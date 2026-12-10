@@ -8,6 +8,7 @@ const loadIdRoute = () => import("@/app/api/categories/[id]/route");
 const C = () => globalThis.__models.category;
 const T = () => globalThis.__models.transaction;
 const B = () => globalThis.__models.budget;
+const R = () => globalThis.__models.recurring;
 
 const VALID_ID = "64b64b64b64b64b64b64b64b";
 const req = (url, method = "GET", body) =>
@@ -299,6 +300,10 @@ describe("PUT /api/categories/[id] — rename cascade (M3)", () => {
       { userId: "64b64b64b64b64b64b64b64b", category: "OldName" },
       { $set: { category: "NewName" } }
     );
+    expect(R().updateMany).toHaveBeenCalledWith(
+      { userId: "64b64b64b64b64b64b64b64b", category: "OldName" },
+      { $set: { category: "NewName" } }
+    );
     const json = await res.json();
     expect(json.name).toBe("NewName");
   });
@@ -408,6 +413,10 @@ describe("DELETE /api/categories/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(T().updateMany).toHaveBeenCalledWith(
+      { userId: "64b64b64b64b64b64b64b64b", category: "Dining" },
+      { $set: { category: "Other" } }
+    );
+    expect(R().updateMany).toHaveBeenCalledWith(
       { userId: "64b64b64b64b64b64b64b64b", category: "Dining" },
       { $set: { category: "Other" } }
     );
