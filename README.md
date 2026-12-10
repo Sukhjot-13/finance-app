@@ -1,18 +1,37 @@
-# FinTrack - Personal Finance Tracker
+# FinTrack — Personal Finance Tracker
 
-FinTrack is a full-stack web application designed to help users manage their personal finances. It provides a clean, intuitive interface for tracking income and expenses, viewing detailed reports, and gaining insights into spending habits. The application features a secure, OTP-based authentication system and is built with a modern tech stack including Next.js, MongoDB, and Tailwind CSS.
+FinTrack is a full-stack personal finance web application (with an optional Capacitor iOS wrapper) for tracking income, expenses, budgets, recurring rules, and custom categories. It uses passwordless Brevo email-code (OTP) authentication with instant sign-in magic links and is built with Next.js 16 (App Router), React 19, MongoDB/Mongoose, and Tailwind CSS v4.
+
+> **Current state (2026-12-10):** `npm run lint` clean · `npm test` **437 passing tests** (single unified Vitest runner + isolated in-memory MongoDB suites) · `npm run build` clean.
+
+---
+
+## 🤖 Guide for AI Agents & Contributors
+
+Read these first before making changes:
+
+- **[`AGENTS.md`](AGENTS.md)** — Mandatory working rules (always greet **Sukhjot**, update `docs/architecture.md` and `docs/suggestions.md` on every change, run verification before finishing).
+- **[`docs/architecture.md`](docs/architecture.md)** — Always-current file/function inventory and architecture notes.
+- **[`docs/suggestions.md`](docs/suggestions.md)** — Open improvements, parked migrations, and resolved security/audit history.
+
+### Key Architectural Invariants
+- **Auth & Sessions:** Passwordless 6-digit Brevo OTP (`POST /api/auth/otp/send` + `POST /api/auth/otp/verify`) with instant sign-in magic link (`?email=...&code=...`), 60s resend cooldown, 10-minute expiry, 5-attempt lockout, and `rememberMe` (15d default / 30d remembered) HttpOnly JWT access + rotating refresh cookies (`src/lib/auth.js`, `src/lib/otpInput.js`).
+- **Financial Integrity:** All numeric inputs go through `coerceAmount` (`src/lib/money.js`, `Number.isFinite` + `1e12` cap). Category names reject prototype keys (`constructor`, `__proto__`, etc.), and category renames/deletes cascade to both `Transaction` and `Recurring` documents (`src/app/api/categories/[id]/route.js`).
+- **Recurring Transactions:** Materialization uses atomic `findOneAndUpdate` claims plus a unique sparse `(recurringRuleId, scheduledFor)` index so concurrent runs never duplicate entries; rules store and honor the user's selected currency (`USD` / `INR`).
+- **Observability:** All API routes are wrapped with `withManagerLogs(...)` (`src/lib/manager/server.js`) so request traces and `after(() => root.flush())` run on every exit path; with no `MANAGER_*` env vars set, the integration is a clean no-op.
+- **Verification commands:** `npm run lint` · `npm test` · `npm run build`.
 
 ---
 
 ## ✨ Features
 
-- **Secure Authentication**: Passwordless, one-time password (OTP) login sent via email.
-- **Dashboard Overview**: At-a-glance view of current balance, monthly income, and monthly expenses.
-- **Transaction Management**: Easily add, view, edit, and delete income and expense transactions. Edit transactions with a full-featured modal, including the ability to change the description.
-- **Dynamic Categories**: Pre-defined categories for income/expenses with the ability to add custom ones on the fly from the transaction creation form.
-- **Financial Reports**: Generate and view detailed financial reports for custom date ranges.
-- **User Profile Management**: Users can update their account name and preferred currency.
-- **Responsive Design**: Fully responsive interface that works on desktops, tablets, and mobile devices.
+- **Passwordless Brevo OTP Login**: 6-box OTP input with auto-submit, paste support, instant sign-in magic links in emails, 60s resend cooldown, 10-minute countdown, and 30-day "Remember this device" sessions.
+- **Dashboard Overview**: Current balance, monthly income/expenses, budget progress, and interactive charts (Chart.js).
+- **Transactions & Recurring Rules**: Full CRUD for income/expense transactions plus automated recurring schedules honoring the user's currency (`USD` / `INR`).
+- **Dynamic Categories & Budgets**: Default and custom categories (with rename/delete cascading to transactions and recurring rules) plus monthly budget tracking.
+- **Financial Reports & CSV Export**: Date-range reporting and safe export.
+- **User Profile & Multi-Device Logout**: Update account name and preferred currency (`USD` / `INR`), plus single-device and all-device logout.
+- **iOS Capacitor Wrapper**: Optional native iOS shell configured via `capacitor.config.ts`.
 
 ---
 
@@ -30,31 +49,46 @@ Make sure you have the following software installed on your machine:
 
 ### Installation
 
-1.  **Clone the repository:**
+1. **Clone the repository:**
 
-    ```bash
-    git clone [https://github.com/your-username/finance-app.git](https://github.com/your-username/finance-app.git)
-    cd finance-app
-    ```
+   ```bash
+   git clone https://github.com/Sukhjot-13/finance-app.git
+   cd finance-app
+   ```
 
-2.  **Install dependencies:**
+2. **Install dependencies:**
 
-    ```bash
-    npm install
-    # or
-    yarn install
-    ```
+   ```bash
+   npm install
+   ```
 
-3.  **Set up environment variables:**
-    Create a file named `.env.local` in the root of the project and add the necessary environment variables listed in the section below.
+3. **Set up environment variables:**
 
-4.  **Run the development server:**
-    ```bash
-    npm run dev
-    # or
-    yarn dev
-    ```
-    Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+   ```bash
+   cp .env.example .env.local
+   ```
+
+   Fill in all required values in `.env.local` (see **Environment Variables** below).
+
+4. **Run the development server:**
+
+   ```bash
+   npm run dev
+   ```
+
+   Open `http://localhost:3000`.
+
+### Scripts
+
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Start local Next.js dev server |
+| `npm run build` | Production build |
+| `npm start` | Serve production build |
+| `npm run lint` | Run ESLint across the repo |
+| `npm test` | Run the full Vitest suite (437 tests, including isolated in-memory MongoDB suites) |
+| `npm run manager:check` | Verify live Manager log/analytics wiring (`scripts/check-manager-integration.mjs`) |
+| `npm run cap:sync` / `cap:open` / `cap:run` | Sync, open, or run the Capacitor iOS wrapper |
 
 ---
 
@@ -78,11 +112,13 @@ Generate the two signing secrets separately with `openssl rand -hex 32`.
 `JWT_SECRET` is unused and is not needed.
 
 ```dotenv
-MONGODB_URI=mongodb+srv://USER:PASSWORD@CLUSTER/fintrack_db?retryWrites=true&w=majority
+MONGODB_URI=mongodb+srv://<user>:<password>@<cluster>/fintrack_db?retryWrites=true&w=majority
 ACCESS_TOKEN_SECRET=REPLACE_WITH_RANDOM_ACCESS_SECRET
 REFRESH_TOKEN_SECRET=REPLACE_WITH_DIFFERENT_REFRESH_SECRET
 BREVO_API_KEY=REPLACE_WITH_BREVO_KEY
 EMAIL_FROM=noreply@example.com
+# Optional public origin for magic links in OTP emails (falls back to request origin)
+# NEXT_PUBLIC_APP_URL=https://fintrack.vistaenvision.com
 ```
 
 No permissions/roles seed is needed for a fresh Finance database. Users, financial
@@ -133,6 +169,7 @@ Point the integration at that Manager origin, not Finance's origin.
 
 | Variable | Purpose / default |
 |---|---|
+| `NEXT_PUBLIC_APP_URL` / `APP_URL` | Public site origin used for instant sign-in magic links in OTP emails (`NEXT_PUBLIC_APP_URL` checked first, then `APP_URL`, then incoming request origin). |
 | `CAPACITOR_SERVER_URL` | Native iOS wrapper's target site; defaults to `https://fintrack.vistaenvision.com`. Supply when syncing/building a wrapper for another deployment. |
 | `NEXT_PUBLIC_RELEASE` | Browser log release label; defaults to `web`. |
 | `GIT_SHA` | Server log release label if `VERCEL_GIT_COMMIT_SHA` is unavailable; defaults to `dev`. |
@@ -336,8 +373,8 @@ Here is a detailed list of all the API endpoints available in the application.
 
 | Method | Endpoint               | Description                                         | Request Body                             | Response                                                                    |
 | :----- | :--------------------- | :-------------------------------------------------- | :--------------------------------------- | :-------------------------------------------------------------------------- |
-| `POST` | `/api/auth/otp/send`   | Sends a one-time password to the user's email.      | `{ "email": "string" }`                  | `200 OK` - OTP sent successfully.                                           |
-| `POST` | `/api/auth/otp/verify` | Verifies the OTP and logs the user in.              | `{ "email": "string", "otp": "string" }` | `200 OK` - Login successful. Sets `accessToken` and `refreshToken` cookies. |
+| `POST` | `/api/auth/otp/send`   | Sends a 6-digit OTP + instant sign-in magic link via Brevo (60s cooldown, rollback on failure). | `{ "email": "string" }` | `200 OK` - OTP sent successfully. |
+| `POST` | `/api/auth/otp/verify` | Verifies the OTP (5-attempt lockout) and logs the user in. | `{ "email": "string", "otp": "string", "rememberMe": "boolean?" }` | `200 OK` - Sets `accessToken` + `refreshToken` cookies (15d default / 30d remembered). |
 | `POST` | `/api/auth/refresh`    | Refreshes the access token using the refresh token. | (None)                                   | `200 OK` - Sets a new `accessToken` cookie.                                 |
 | `POST` | `/api/auth/logout`     | Logs the user out from the current device.          | (None)                                   | `200 OK` - Clears auth cookies.                                             |
 | `POST` | `/api/auth/logout-all` | Logs the user out from all devices.                 | (None)                                   | `200 OK` - Clears auth cookies and all refresh tokens from the database.    |
